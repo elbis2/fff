@@ -1,0 +1,39 @@
+name: build
+on: [pull_request, push]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+      - name: setup jdk
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+      - name: build
+        run: ./gradlew build --no-daemon
+      - name: capture build artifacts
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Artifacts
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-dev.jar
+```[cite: 17]
+
+> **Not:** Diğer dosyaları da **Upload files** sırasında zip içindeki `clutchkit_fixed.zip` klasöründen tek tek seçebilirsin; `.github` klasörü bu adımla atlanırsa yalnızca yukarıdaki dosyayı elle eklemen yeterlidir[cite: 17, 35].
+
+<ElicitationsGroup message="Kaydettikten sonra farklı bir sorun çıkarsa:">
+  <Elicitation label="Commit hata verdi" query="GitHub'da .github/workflows/build.yml kaydederken izin veya yol hatası aldım, ne yapmalıyım?"/>
+  <Elicitation label="Actions başlamadı" query="build.yml dosyasını ekledim ama Actions sekmesinde iş akışı görünmüyor."/>
+  <Elicitation label="Derleme kırmızı" query="Workflow çalıştı ama ./gradlew build adımında hata verdi, kontrol etmem gereken yer neresi?"/>
+</ElicitationsGroup>
