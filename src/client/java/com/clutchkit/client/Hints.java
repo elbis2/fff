@@ -22,30 +22,16 @@ import net.minecraft.world.phys.Vec3;
 
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 
-/**
- * Blok koyma ipuclari:
- * - YESIL kutu: elindeki blok tam burasi koyulacak (kirmizi: kendi icine koyamazsin)
- * - SARI kutu: havadayken ayaginin altina koyulacak kule / kurtarma noktasi
- * - CAM GOBEGI ince zemin: baktigin duvarin tepesinde duracagin yer
- */
 public final class Hints {
-	private static final int GREEN = ARGB.colorFromFloat(0.35f, 0.1f, 1.0f, 0.2f);
-	private static final int RED = ARGB.colorFromFloat(0.35f, 1.0f, 0.15f, 0.15f);
-	private static final int YELLOW = ARGB.colorFromFloat(0.40f, 1.0f, 0.85f, 0.1f);
-	private static final int CYAN = ARGB.colorFromFloat(0.55f, 0.1f, 0.9f, 1.0f);
+	private static final int GREEN = ARGB.colorFromFloat(0.65f, 0.25f, 0.95f, 0.55f);
+	private static final int RED = ARGB.colorFromFloat(0.65f, 0.95f, 0.30f, 0.30f);
 
-	/** Duvarin tepesinde duracagin blok konumu (yoksa null). */
 	static BlockPos wallTop = null;
-	/** Duvarin tepesine cikmak icin gereken blok sayisi. */
 	static int wallRise = 0;
-
-	private record Hint(AABB box, int color) {
-	}
 
 	private Hints() {
 	}
 
-	/** Her oyun tikinde duvar tepesini hesaplar. */
 	static void tick(Minecraft mc) {
 		wallTop = null;
 		wallRise = 0;
@@ -61,7 +47,6 @@ public final class Hints {
 		Direction facing = player.getDirection();
 		BlockPos wallFoot = feet.relative(facing);
 
-		// Onumuzde duvar yoksa isimiz yok.
 		if (!BlockUtil.solid(level, wallFoot) && !BlockUtil.solid(level, wallFoot.above())) {
 			return;
 		}
@@ -82,7 +67,6 @@ public final class Hints {
 		}
 	}
 
-	/** Dunyaya kutulari cizer. */
 	static void render(WorldRenderContext context) {
 		if (!Settings.hints) {
 			return;
@@ -96,40 +80,22 @@ public final class Hints {
 			return;
 		}
 
-		List<Hint> hints = new ArrayList<>();
-		boolean holdingBlock = player.getMainHandItem().getItem() instanceof BlockItem;
-
-		if (holdingBlock) {
-			// 1) Bakilan yuzeye koyulacak blogun tam yeri.
-			if (mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
-				BlockPos target = hit.getBlockPos().relative(hit.getDirection());
-
-				if (BlockUtil.replaceable(level, target)) {
-					boolean insideSelf = player.getBoundingBox().intersects(new AABB(target));
-					hints.add(new Hint(new AABB(target).inflate(0.003), insideSelf ? RED : GREEN));
-				}
-			}
-
-			// 2) Havadayken ayagin altina koyulacak nokta (kule / kurtarma).
-			if (!player.onGround()) {
-				BlockPos spot = BlockPos.containing(player.getX(), player.getBoundingBox().minY, player.getZ()).below();
-
-				if (BlockUtil.replaceable(level, spot) && BlockUtil.supportClick(level, spot) != null) {
-					hints.add(new Hint(new AABB(spot).inflate(0.003), YELLOW));
-				}
-			}
-		}
-
-		// 3) Duvarin tepesi.
-		BlockPos top = wallTop;
-
-		if (top != null) {
-			hints.add(new Hint(new AABB(top.getX(), top.getY() + 0.003, top.getZ(), top.getX() + 1.0, top.getY() + 0.07, top.getZ() + 1.0), CYAN));
-		}
-
-		if (hints.isEmpty()) {
+		if (!(player.getMainHandItem().getItem() instanceof BlockItem)) {
 			return;
 		}
+
+		if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+			return;
+		}
+
+		BlockPos target = hit.getBlockPos().relative(hit.getDirection());
+		if (!BlockUtil.replaceable(level, target)) {
+			return;
+		}
+
+		boolean insideSelf = player.getBoundingBox().intersects(new AABB(target));
+		AABB box = new AABB(target).inflate(0.002);
+		int color = insideSelf ? RED : GREEN;
 
 		Vec3 camera = context.worldState().cameraRenderState.pos;
 		PoseStack matrices = context.matrices();
@@ -138,47 +104,78 @@ public final class Hints {
 		matrices.translate(-camera.x, -camera.y, -camera.z);
 
 		VertexConsumer consumer = context.consumers().getBuffer(RenderTypes.debugFilledBox());
-
-		for (Hint hint : hints) {
-			drawFilledBox(matrices, consumer, hint.box(), hint.color());
-		}
+		drawCornerEdges(matrices, consumer, box, color);
 
 		matrices.popPose();
 	}
 
-	// Fabric API'nin kendi test kodundaki kutu cizimi.
+	private static void drawCornerEdges(PoseStack matrices, VertexConsumer consumer, AABB box, int color) {
+		double len = 0.22;
+		double t = 0.018;
+
+		double x0 = box.minX, y0 = box.minY, z0 = box.minZ;
+		double x1 = box.maxX, y1 = box.maxY, z1 = box.maxZ;
+
+		List<AABB> segments = new ArrayList<>(24);
+
+		for (double y : new double[]{y0, y1 - t}) {
+			for (double z : new double[]{z0, z1 - t}) {
+				segments.add(new AABB(x0, y, z, x0 + len, y + t, z + t));
+				segments.add(new AABB(x1 - len, y, z, x1, y + t, z + t));
+			}
+		}
+
+		for (double x : new double[]{x0, x1 - t}) {
+			for (double z : new double[]{z0, z1 - t}) {
+				segments.add(new AABB(x, y0, z, x + t, y0 + len, z + t));
+				segments.add(new AABB(x, y1 - len, z, x + t, y1, z + t));
+			}
+		}
+
+		for (double x : new double[]{x0, x1 - t}) {
+			for (double y : new double[]{y0, y1 - t}) {
+				segments.add(new AABB(x, y, z0, x + t, y + t, z0 + len));
+				segments.add(new AABB(x, y, z1 - len, x + t, y + t, z1));
+			}
+		}
+
+		for (AABB seg : segments) {
+			drawFilledBox(matrices, consumer, seg, color);
+		}
+	}
+
 	private static void drawFilledBox(PoseStack matrices, VertexConsumer vertexConsumers, AABB box, int color) {
 		Matrix4f matrix4f = matrices.last().pose();
 
-		// Front
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.minY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.minY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.maxY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.maxY, (float) box.minZ).setColor(color);
-		// Back
+
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.minY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.minY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.maxY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.maxY, (float) box.maxZ).setColor(color);
-		// Left
+
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.minY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.minY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.maxY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.maxY, (float) box.maxZ).setColor(color);
-		// Right
+
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.minY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.minY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.maxY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.maxY, (float) box.minZ).setColor(color);
-		// Top
+
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.maxY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.maxY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.maxY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.maxY, (float) box.maxZ).setColor(color);
-		// Bottom
+
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.minY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.minY, (float) box.maxZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.maxX, (float) box.minY, (float) box.minZ).setColor(color);
 		vertexConsumers.addVertex(matrix4f, (float) box.minX, (float) box.minY, (float) box.minZ).setColor(color);
 	}
 }
+```[cite: 63]
